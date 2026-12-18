@@ -244,3 +244,120 @@ fn test_zero_sized_record_finite_vs_strict() -> MazieResult<()> {
 }
 
 
+#[test]
+fn cross_architecture_binary64_regression() -> MazieResult<()> {
+    // Golden vectors: identical expected IEEE-754 binary64 bit patterns
+    // must be produced on every architecture executing this test.
+
+    let mazie = MazieRuntime::mazie();
+
+    // 1. Identity-preserving division must preserve every numerator bit.
+    let numerators = [
+        6.0_f64,
+        -6.0_f64,
+        0.0_f64,
+        -0.0_f64,
+        f64::MIN_POSITIVE,
+        -f64::MIN_POSITIVE,
+        f64::from_bits(1),
+        f64::from_bits(0x8000000000000001),
+        f64::MAX,
+        -f64::MAX,
+    ];
+
+    for numerator in numerators {
+        for divisor in [0.0_f64, -0.0_f64] {
+            let result = mazie.div(
+                mazie.n(numerator),
+                mazie.n(divisor),
+            )?;
+
+            assert_eq!(
+                result.value.to_bits(),
+                numerator.to_bits(),
+                "Identity preservation failed: numerator={:016x}, divisor={:016x}",
+                numerator.to_bits(),
+                divisor.to_bits()
+            );
+        }
+    }
+
+    // 2. Ordinary nonzero division must match fixed binary64 results.
+    let division_vectors = [
+        (1.0_f64, 10.0_f64, 0x3fb999999999999a_u64),
+        (-1.0_f64, 10.0_f64, 0xbfb999999999999a_u64),
+        (6.0_f64, 3.0_f64, 0x4000000000000000_u64),
+        (1.0_f64, 3.0_f64, 0x3fd5555555555555_u64),
+        (
+            f64::MIN_POSITIVE,
+            2.0_f64,
+            0x0008000000000000_u64,
+        ),
+    ];
+
+    for (numerator, divisor, expected_bits) in division_vectors {
+        let result = mazie.div(
+            mazie.n(numerator),
+            mazie.n(divisor),
+        )?;
+
+        assert_eq!(
+            result.value.to_bits(),
+            expected_bits,
+            "Division mismatch: {:016x} / {:016x}",
+            numerator.to_bits(),
+            divisor.to_bits()
+        );
+    }
+
+    // 3. Addition must also match its binary64 golden result.
+    let addition = mazie.add(
+        mazie.n(0.1),
+        mazie.n(0.2),
+    )?;
+
+    assert_eq!(
+        addition.value.to_bits(),
+        0x3fd3333333333334_u64,
+        "Cross-architecture addition mismatch"
+    );
+
+    // 4. Strict mode must reject both positive and negative zero.
+    let strict = MazieRuntime::strict();
+
+    for divisor in [0.0_f64, -0.0_f64] {
+        assert!(matches!(
+            strict.div(
+                strict.n(6.0),
+                strict.n(divisor)
+            ),
+            Err(MazieError::DivisionByZero { .. })
+        ));
+    }
+
+    // 5. IEEE mode must retain ordinary signed-infinity behavior.
+    let ieee = MazieRuntime::ieee();
+
+    let positive = ieee.div(
+        ieee.n(6.0),
+        ieee.n(0.0),
+    )?;
+
+    let negative = ieee.div(
+        ieee.n(6.0),
+        ieee.n(-0.0),
+    )?;
+
+    assert_eq!(
+        positive.value.to_bits(),
+        f64::INFINITY.to_bits()
+    );
+
+    assert_eq!(
+        negative.value.to_bits(),
+        f64::NEG_INFINITY.to_bits()
+    );
+
+    Ok(())
+}
+
