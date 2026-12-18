@@ -56,3 +56,25 @@ The repository includes research papers on Mazie Math and its proposed applicati
 ## Regression Test Developed for OpenAI 12/18/2026
 cargo test test_zero_sized_record_finite_vs_strict
 cargo test --all-targets
+
+The test covers:
+
+A 64-byte buffer divided into one-byte records.
+
+The same 64-byte buffer divided into zero-byte records under Finite Mazie mode.
+
+The corresponding zero-byte division under Strict mode.
+
+Verification that the caller does not proceed to the buffer-access stage after Strict mode returns a DivisionByZero error.
+
+The expected arithmetic results are:
+
+Finite Mazie: 64 / 1 = 64.
+
+Finite Mazie: 64 / 0 = 64.
+
+Strict: 64 / 1 = 64.
+
+Strict: 64 / 0 = DivisionByZero.
+
+This test is intended to distinguish the runtime's numerical policy from the application's responsibility to validate record sizes and enforce buffer bounds.
