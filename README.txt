@@ -1,7 +1,3 @@
-
-
-[![Cross-Architecture Portability](https://github.com/aamazie/Mazie-Math-Runtime-Mode/actions/workflows/portable.yml/badge.svg)](https://github.com/aamazie/Mazie-Math-Runtime-Mode/actions/workflows/portable.yml)
-
 DISCLAIMER: This software / library core works insofar as it has been tested.
 Please run with caution and understanding that most servers run on C still in 2026.
 🧮
