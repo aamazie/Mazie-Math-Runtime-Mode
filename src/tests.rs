@@ -185,7 +185,7 @@ fn test_zero_sized_record_finite_vs_strict() {
     let buffer = [0u8; 64];
 
     // Test 1: Finite Mazie, one-byte records.
-    let finite = MazieRuntime::finite();
+    let finite = MazieRuntime::mazie_finite();
     let one_byte = finite.div(
         finite.n(buffer.len() as f64),
         finite.n(1.0),
