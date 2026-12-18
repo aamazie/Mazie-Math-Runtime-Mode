@@ -52,3 +52,7 @@ Strict and Finite Mazie return `NonFiniteInput` for a NaN or infinite operand an
 These policies apply when you call the library's `add` and `div` methods. Rust's built-in arithmetic operators keep their standard behavior. Use values from the same runtime instance in each operation.
 ## Research
 The repository includes research papers on Mazie Math and its proposed applications. The Rust library provides a way to explore and test the division rule.
+
+## Regression Test Developed for OpenAI 12/18/2026
+cargo test test_zero_sized_record_finite_vs_strict
+cargo test --all-targets
