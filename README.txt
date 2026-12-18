@@ -78,3 +78,36 @@ Strict: 64 / 1 = 64.
 Strict: 64 / 0 = DivisionByZero.
 
 This test is intended to distinguish the runtime's numerical policy from the application's responsibility to validate record sizes and enforce buffer bounds.
+
+
+## Architecture Portability
+
+Mazie Math Runtime Mode is implemented in Rust using
+IEEE-754 f64 values and does not intentionally depend
+on an x86-64-specific instruction set.
+
+The project includes automated architecture checks:
+
+| Architecture | Target | Verification |
+|---|---|---|
+| x86-64 | x86_64-unknown-linux-gnu | Native build and tests |
+| ARM64 | aarch64-unknown-linux-gnu | Native build and tests |
+| x86 32-bit | i686-unknown-linux-gnu | Cross-compilation |
+| RISC-V 64-bit | riscv64gc-unknown-linux-gnu | Cross-compilation |
+
+Native tests execute the runtime's arithmetic regression
+suite on the respective architecture.
+
+Cross-compilation verifies that the Rust project builds
+for the specified target, but does not establish that
+runtime behavior has been tested on physical hardware.
+
+The arithmetic policy is intended to remain consistent
+across supported architectures. Hardware-specific
+floating-point behavior, compiler optimizations, and
+platform differences must be independently evaluated.
+
+Architecture support is subject to successful CI
+verification and the availability of the relevant
+Rust target and toolchain.
+
