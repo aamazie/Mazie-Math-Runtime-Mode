@@ -176,3 +176,57 @@ fn permissive_modes_allow_non_finite_inputs() -> MazieResult<()> {
     assert_eq!(ieee.div(ieee.n(6.0), ieee.try_n(f64::INFINITY)?)?.unwrap(), 0.0);
     Ok(())
 }
+
+
+#[test]
+fn test_zero_sized_record_finite_vs_strict() {
+    use std::cell::Cell;
+
+    let buffer = [0u8; 64];
+
+    // Test 1: Finite Mazie, one-byte records.
+    let finite = MazieRuntime::finite();
+    let one_byte = finite.div(
+        finite.n(buffer.len() as f64),
+        finite.n(1.0),
+    ).unwrap();
+
+    assert_eq!(one_byte.unwrap(), 64.0);
+
+    // Test 2: Finite Mazie, zero-byte records.
+    let zero_byte = finite.div(
+        finite.n(buffer.len() as f64),
+        finite.n(0.0),
+    ).unwrap();
+
+    assert_eq!(zero_byte.unwrap(), 64.0);
+
+    // Test 3: Strict must reject zero-byte records.
+    let strict = MazieRuntime::strict();
+    let accessed = Cell::new(false);
+
+    let result: MazieResult<()> = (|| {
+        let count = strict.div(
+            strict.n(buffer.len() as f64),
+            strict.n(0.0),
+        )?;
+
+        let count = count.unwrap() as usize;
+
+        // This stage must never execute after the error.
+        accessed.set(true);
+        let _ = &buffer[..count];
+
+        Ok(())
+    })();
+
+    assert!(
+        matches!(result, Err(MazieError::DivisionByZero { .. }))
+    );
+
+    assert!(
+        !accessed.get(),
+        "Buffer access occurred after division-by-zero error"
+    );
+}
+
