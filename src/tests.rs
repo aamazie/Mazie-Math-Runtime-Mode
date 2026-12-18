@@ -178,55 +178,69 @@ fn permissive_modes_allow_non_finite_inputs() -> MazieResult<()> {
 }
 
 
+
 #[test]
-fn test_zero_sized_record_finite_vs_strict() {
+fn test_zero_sized_record_finite_vs_strict() -> MazieResult<()> {
     use std::cell::Cell;
 
+    // Simulated 64-byte record buffer.
     let buffer = [0u8; 64];
+    let buffer_accessed = Cell::new(false);
 
-    // Test 1: Finite Mazie, one-byte records.
+    // FINITE MAZIE
     let finite = MazieRuntime::mazie_finite();
-    let one_byte = finite.div(
-        finite.n(buffer.len() as f64),
+
+    let total_bytes = finite.n(buffer.len() as f64);
+
+    // 64 / 1 = 64
+    let normal_count = finite.div(
+        total_bytes,
         finite.n(1.0),
-    ).unwrap();
+    )?;
 
-    assert_eq!(one_byte.unwrap(), 64.0);
+    assert_eq!(normal_count.unwrap(), 64.0);
 
-    // Test 2: Finite Mazie, zero-byte records.
-    let zero_byte = finite.div(
-        finite.n(buffer.len() as f64),
+    // 64 / 0 = 64 under Mazie identity-preservation.
+    let zero_record_count = finite.div(
+        total_bytes,
         finite.n(0.0),
-    ).unwrap();
+    )?;
 
-    assert_eq!(zero_byte.unwrap(), 64.0);
+    assert_eq!(zero_record_count.unwrap(), 64.0);
 
-    // Test 3: Strict must reject zero-byte records.
+    // STRICT MODE
     let strict = MazieRuntime::strict();
-    let accessed = Cell::new(false);
 
-    let result: MazieResult<()> = (|| {
-        let count = strict.div(
-            strict.n(buffer.len() as f64),
-            strict.n(0.0),
-        )?;
+    // 64 / 1 = 64
+    let strict_normal = strict.div(
+        strict.n(64.0),
+        strict.n(1.0),
+    )?;
 
-        let count = count.unwrap() as usize;
+    assert_eq!(strict_normal.unwrap(), 64.0);
 
-        // This stage must never execute after the error.
-        accessed.set(true);
-        let _ = &buffer[..count];
-
-        Ok(())
-    })();
-
-    assert!(
-        matches!(result, Err(MazieError::DivisionByZero { .. }))
+    // Attempting 64 / 0 must fail before buffer access.
+    let strict_result = strict.div(
+        strict.n(64.0),
+        strict.n(0.0),
     );
 
-    assert!(
-        !accessed.get(),
-        "Buffer access occurred after division-by-zero error"
-    );
+    // Simulate the caller's buffer-access stage.
+    if let Ok(count) = strict_result {
+        let _ = &buffer[..count.unwrap() as usize];
+        buffer_accessed.set(true);
+    }
+
+    // Verify exact error type.
+    assert!(matches!(
+        strict.div(strict.n(64.0), strict.n(0.0)),
+        Err(MazieError::DivisionByZero { .. })
+    ));
+
+    // Verify no buffer access occurred.
+    assert!(!buffer_accessed.get());
+
+    Ok(())
 }
+
 
