@@ -1,3 +1,221 @@
+# Mazie Math Runtime Mode
+
+## Overview
+
+Mazie Math Runtime Mode is a Rust-based arithmetic runtime exploring configurable numerical semantics, including identity-preserving division by zero.
+
+The central Mazie arithmetic principle is:
+
+\[
+D(a,0)=a
+\]
+
+In this model, division by zero preserves the numerator rather than automatically producing an IEEE-754 infinity or NaN result.
+
+The runtime is intended to make numerical behavior explicit, testable, and configurable instead of assuming that every application must use identical arithmetic rules.
+
+## Mathematical Design
+
+### Identity-Preserving Division
+
+The defining Mazie behavior is:
+
+- A numerator divided by zero returns the numerator.
+- Division by zero is treated as an identity-preserving operation in Mazie mode.
+- This behavior is a deliberate mathematical policy, not an assertion that conventional real-number division by zero is defined.
+- Application-level security restrictions must not silently overwrite this behavior.
+
+For example:
+
+\[
+D(12,0)=12
+\]
+
+\[
+D(-7,0)=-7
+\]
+
+### Numerical Modes
+
+The project explores multiple numerical policies.
+
+**Mazie Mode**
+
+Uses the identity-preserving division rule.
+
+**Finite Mazie Mode**
+
+Adds finite-number requirements to Mazie arithmetic. Non-finite inputs and results should be rejected according to the runtime's error-handling contract.
+
+**Strict Mode**
+
+Provides stricter numerical validation. Invalid inputs and results should be reported rather than silently accepted.
+
+**IEEE-754 Mode**
+
+Provides a conventional floating-point comparison mode, preserving the distinction between IEEE-754 behavior and Mazie's identity-preserving arithmetic policy.
+
+The modes should remain distinguishable. A validation improvement must not silently change the mathematical definition of an existing mode.
+
+## Security Architecture
+
+Numerical correctness and application security are related but separate concerns.
+
+Rust provides memory-safety protections through its ownership and type systems. Those protections do not automatically prevent invalid numerical inputs, resource exhaustion, arithmetic-policy errors, or unsafe application-level conversions.
+
+The runtime should therefore distinguish:
+
+1. Mathematical evaluation.
+2. Numerical validation.
+3. Application-level security validation.
+4. Memory and resource safety.
+
+### Input Validation
+
+Finite Mazie and Strict modes should validate non-finite inputs according to their respective contracts.
+
+Validation should cover all public construction and evaluation paths, including convenience constructors.
+
+### Output Validation
+
+Operations should enforce the applicable mode's result requirements.
+
+An operation that produces an invalid result must not bypass the selected numerical policy.
+
+### Application-Level Security Validation
+
+Applications may impose additional restrictions without modifying the underlying arithmetic model.
+
+Examples include:
+
+- Minimum and maximum permitted values.
+- Positive-only quantities.
+- Nonzero divisors.
+- Permitted numeric ranges.
+- Resource and allocation limits.
+- Valid index and capacity conversions.
+
+These restrictions should be explicit and configurable.
+
+A positive-divisor requirement, for example, should be an application-level policy rather than a global restriction on Mazie division.
+
+### Integer and Allocation Safety
+
+Floating-point values must not be used as allocation sizes, buffer capacities, or indexes without validation.
+
+Before conversion, implementations should check:
+
+- Whether the value is finite.
+- Whether it is negative.
+- Whether it is within the destination type's range.
+- Whether the conversion is valid for the intended operation.
+- Whether the resulting allocation or operation exceeds configured resource limits.
+
+### Runtime Identity and Concurrency
+
+Runtime identity should remain unique within the lifetime and scope defined by the implementation.
+
+Atomic identifier allocation should detect exhaustion rather than silently wrap and reuse identifiers.
+
+Cloning a runtime or attaching hooks should have documented identity semantics.
+
+Shared arithmetic and hook execution should be tested under concurrent access.
+
+### Unsafe Code
+
+The crate should avoid unsafe Rust wherever practical.
+
+If unsafe code is introduced, each use should have a documented safety justification and dedicated tests. Where the implementation permits it, the crate should enforce:
+
+    #![forbid(unsafe_code)]
+
+## Testing and Verification
+
+Testing should cover both ordinary arithmetic and adversarial numerical conditions.
+
+Recommended test categories:
+
+- Identity-preserving division by zero.
+- Positive and negative numerators.
+- Positive and negative zero.
+- NaN and positive and negative infinity.
+- Overflow and underflow.
+- Subnormal floating-point values.
+- Finite Mazie input and output validation.
+- Strict mode rejection behavior.
+- IEEE-754 comparison behavior.
+- Numeric conversion boundaries.
+- Runtime identity uniqueness.
+- Runtime cloning and hook identity.
+- Concurrent arithmetic and hook execution.
+- Resource-limit enforcement.
+
+### Recommended Verification Tools
+
+Where supported by the project and its dependencies:
+
+- `cargo test`
+- `cargo test --release`
+- `cargo clippy --all-targets --all-features -- -D warnings`
+- Miri for applicable unsafe-sensitive tests.
+- Fuzz testing for arithmetic and conversion boundaries.
+- Platform-specific sanitizer testing where supported.
+
+Testing should distinguish verified results from planned or unsupported verification.
+
+## Design Principles
+
+The project follows these design objectives:
+
+1. Preserve the defining Mazie mathematical behavior.
+2. Keep numerical modes explicit and distinguishable.
+3. Reject invalid inputs where the selected mode requires rejection.
+4. Separate mathematical semantics from application-level validation.
+5. Avoid unchecked conversions in security-sensitive operations.
+6. Protect runtime identity against counter exhaustion and accidental reuse.
+7. Test concurrent behavior rather than assuming it is correct.
+8. Prefer safe Rust and minimize unsafe code.
+9. Document limitations and distinguish implementation guarantees from proposed features.
+
+## Development
+
+The project is implemented in Rust.
+
+Run the project's test suite from the repository root:
+
+    cargo test
+
+For release-mode testing:
+
+    cargo test --release
+
+For linting:
+
+    cargo clippy --all-targets --all-features -- -D warnings
+
+These commands should be run in an environment with the Rust toolchain and the project's required dependencies.
+
+## Scope and Limitations
+
+Mazie Math Runtime Mode is an arithmetic and runtime-semantics project.
+
+It should not be interpreted as establishing that conventional division by zero is mathematically defined under standard real-number arithmetic or IEEE-754.
+
+The identity-preserving rule is a distinct computational policy.
+
+Likewise, Rust memory safety does not by itself guarantee numerical correctness, application security, or freedom from resource exhaustion.
+
+Those properties require separate implementation controls and verification.
+
+## Project
+
+Repository:
+
+https://github.com/aamazie/Mazie-Math-Runtime-Mode
+
+The project's mathematical definitions, implementation, tests, and documented limitations should be evaluated together. Changes to numerical behavior should be accompanied by regression tests and an explanation of their effect on existing modes.
+
+
 DISCLAIMER: This software / library core works insofar as it has been tested.
 Please run with caution and understanding that most servers run on C still in 2026.
 🧮
