@@ -361,3 +361,149 @@ fn cross_architecture_binary64_regression() -> MazieResult<()> {
     Ok(())
 }
 
+
+
+#[test]
+fn independent_runtimes_reject_cross_runtime_values() {
+    let first = MazieRuntime::mazie();
+    let second = MazieRuntime::mazie();
+
+    let a = first.n(10.0);
+    let b = second.n(5.0);
+
+    assert!(matches!(
+        first.add(a, b),
+        Err(MazieError::RuntimeMismatch { .. })
+    ));
+
+    assert!(matches!(
+        second.add(a, b),
+        Err(MazieError::RuntimeMismatch { .. })
+    ));
+}
+
+#[test]
+fn hook_derivative_preserves_runtime_identity() {
+    use std::sync::Arc;
+
+    let base = MazieRuntime::mazie();
+    let counter = Arc::new(crate::Div0Counter::new());
+
+    let hooked = base.with_hook(counter.clone());
+
+    let numerator = base.n(12.0);
+    let zero = base.n(0.0);
+
+    let result = hooked.div(numerator, zero).unwrap();
+
+    assert_eq!(result.unwrap(), 12.0);
+    assert_eq!(counter.load(), 1);
+
+    // The derivative and original represent the same logical runtime.
+    let result2 = base.add(result, base.n(1.0)).unwrap();
+
+    assert_eq!(result2.unwrap(), 13.0);
+}
+
+#[test]
+fn concurrent_runtime_ids_are_unique() {
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    const THREADS: usize = 16;
+    const PER_THREAD: usize = 256;
+
+    let ids = Arc::new(Mutex::new(Vec::new()));
+
+    thread::scope(|scope| {
+        for _ in 0..THREADS {
+            let ids = Arc::clone(&ids);
+
+            scope.spawn(move || {
+                for _ in 0..PER_THREAD {
+                    let runtime = MazieRuntime::mazie();
+
+                    ids.lock()
+                        .unwrap()
+                        .push(runtime.n(1.0).runtime_id());
+                }
+            });
+        }
+    });
+
+    let ids = ids.lock().unwrap();
+
+    assert_eq!(ids.len(), THREADS * PER_THREAD);
+
+    let unique: HashSet<u64> = ids.iter().copied().collect();
+
+    assert_eq!(
+        unique.len(),
+        THREADS * PER_THREAD,
+        "Runtime identifier collision detected"
+    );
+}
+
+#[test]
+fn concurrent_shared_runtime_arithmetic() {
+    use std::sync::Arc;
+    use std::thread;
+
+    const THREADS: usize = 16;
+    const ITERATIONS: usize = 1000;
+
+    let runtime = MazieRuntime::mazie();
+
+    thread::scope(|scope| {
+        for _ in 0..THREADS {
+            let runtime = Arc::clone(&runtime);
+
+            scope.spawn(move || {
+                for _ in 0..ITERATIONS {
+                    let result = runtime
+                        .div(runtime.n(42.0), runtime.n(0.0))
+                        .unwrap();
+
+                    assert_eq!(result.unwrap(), 42.0);
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn concurrent_division_hooks_count_every_event() {
+    use std::sync::Arc;
+    use std::thread;
+
+    const THREADS: usize = 16;
+    const ITERATIONS: usize = 1000;
+
+    let base = MazieRuntime::mazie();
+    let counter = Arc::new(crate::Div0Counter::new());
+
+    let runtime = base.with_hook(counter.clone());
+
+    thread::scope(|scope| {
+        for _ in 0..THREADS {
+            let runtime = Arc::clone(&runtime);
+
+            scope.spawn(move || {
+                for _ in 0..ITERATIONS {
+                    let result = runtime.div(
+                        runtime.n(8.0),
+                        runtime.n(0.0),
+                    );
+
+                    assert_eq!(result.unwrap().unwrap(), 8.0);
+                }
+            });
+        }
+    });
+
+    assert_eq!(
+        counter.load(),
+        (THREADS * ITERATIONS) as u64
+    );
+}
