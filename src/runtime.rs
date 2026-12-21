@@ -1,13 +1,31 @@
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 
 use crate::{
     error::{MazieError, MazieResult},
-    mode::{MazieMode, Div0Policy, NonFinitePolicy},
-    num::MazieNum,
     hook::MazieHook,
+    mode::{Div0Policy, MazieMode, NonFinitePolicy},
+    num::MazieNum,
 };
 
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Allocate a runtime identifier without ever allowing counter wraparound.
+///
+/// Relaxed ordering is sufficient because this counter only guarantees
+/// uniqueness. It does not publish or synchronize other data.
+fn allocate_runtime_id() -> u64 {
+    NEXT_RUNTIME_ID
+        .fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |current| current.checked_add(1),
+        )
+        .expect("Mazie runtime identifier space exhausted")
+}
 
 pub struct MazieRuntime {
     id: u64,
@@ -19,7 +37,7 @@ pub struct MazieRuntime {
 impl MazieRuntime {
     pub fn new(name: &'static str, mode: MazieMode) -> Arc<Self> {
         Arc::new(Self {
-            id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
+            id: allocate_runtime_id(),
             name,
             mode,
             hook: None,
@@ -30,7 +48,7 @@ impl MazieRuntime {
         Self::new("MazieRuntime::mazie", MazieMode::default())
     }
 
-    /// Preserves the numerator at zero and rejects non-finite inputs and results.
+    /// Identity-preserving division with finite-value validation.
     pub fn mazie_finite() -> Arc<Self> {
         Self::new(
             "MazieRuntime::mazie_finite",
@@ -61,27 +79,43 @@ impl MazieRuntime {
         )
     }
 
-    pub fn with_hook(self: &Arc<Self>, hook: Arc<dyn MazieHook>) -> Arc<Self> {
+    /// Attach an observational hook to the same logical runtime.
+    ///
+    /// Existing MazieNum values remain valid because the arithmetic
+    /// identity and numerical policy have not changed.
+    pub fn with_hook(
+        self: &Arc<Self>,
+        hook: Arc<dyn MazieHook>,
+    ) -> Arc<Self> {
         Arc::new(Self {
-            id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
+            id: self.id,
             name: self.name,
             mode: self.mode,
             hook: Some(hook),
         })
     }
 
-    pub fn n(self: &Arc<Self>, x: f64) -> MazieNum {
-        MazieNum { value: x, runtime_id: self.id }
+    pub fn n(self: &Arc<Self>, value: f64) -> MazieNum {
+        MazieNum {
+            value,
+            runtime_id: self.id,
+        }
     }
 
-    /// Applies the runtime's input policy when wrapping a value.
-    pub fn try_n(self: &Arc<Self>, x: f64) -> MazieResult<MazieNum> {
-        self.check_input(x, "try_n", "value")?;
-        Ok(self.n(x))
+    pub fn try_n(self: &Arc<Self>, value: f64) -> MazieResult<MazieNum> {
+        self.check_input(value, "try_n", "value")?;
+        Ok(self.n(value))
     }
 
-    fn check_input(&self, value: f64, op: &'static str, input: &'static str) -> MazieResult<()> {
-        if self.mode.non_finite == NonFinitePolicy::Error && !value.is_finite() {
+    fn check_input(
+        &self,
+        value: f64,
+        op: &'static str,
+        input: &'static str,
+    ) -> MazieResult<()> {
+        if self.mode.non_finite == NonFinitePolicy::Error
+            && !value.is_finite()
+        {
             return Err(MazieError::NonFiniteInput {
                 runtime: self.name,
                 op,
@@ -89,10 +123,16 @@ impl MazieRuntime {
                 value,
             });
         }
+
         Ok(())
     }
 
-    fn ensure(&self, a: MazieNum, b: MazieNum, op: &'static str) -> MazieResult<()> {
+    fn ensure(
+        &self,
+        a: MazieNum,
+        b: MazieNum,
+        op: &'static str,
+    ) -> MazieResult<()> {
         if a.runtime_id != self.id || b.runtime_id != self.id {
             return Err(MazieError::RuntimeMismatch {
                 lhs_runtime: a.runtime_id,
@@ -100,42 +140,69 @@ impl MazieRuntime {
                 op,
             });
         }
+
         self.check_input(a.value, op, "left operand")?;
         self.check_input(b.value, op, "right operand")
     }
 
-    fn result(&self, value: f64, op: &'static str) -> MazieResult<MazieNum> {
-        if self.mode.non_finite == NonFinitePolicy::Error && !value.is_finite() {
+    fn result(
+        &self,
+        value: f64,
+        op: &'static str,
+    ) -> MazieResult<MazieNum> {
+        if self.mode.non_finite == NonFinitePolicy::Error
+            && !value.is_finite()
+        {
             return Err(MazieError::NonFinite {
                 runtime: self.name,
                 op,
                 value,
             });
         }
-        Ok(MazieNum { value, runtime_id: self.id })
+
+        Ok(MazieNum {
+            value,
+            runtime_id: self.id,
+        })
     }
 
-    pub fn add(&self, a: MazieNum, b: MazieNum) -> MazieResult<MazieNum> {
+    pub fn add(
+        &self,
+        a: MazieNum,
+        b: MazieNum,
+    ) -> MazieResult<MazieNum> {
         self.ensure(a, b, "add")?;
         self.result(a.value + b.value, "add")
     }
 
-    pub fn div(&self, a: MazieNum, b: MazieNum) -> MazieResult<MazieNum> {
+    pub fn div(
+        &self,
+        a: MazieNum,
+        b: MazieNum,
+    ) -> MazieResult<MazieNum> {
         self.ensure(a, b, "div")?;
 
         if b.value == 0.0 {
-            if let Some(h) = &self.hook {
-                h.on_div0(self.name, a.value, b.value);
+            if let Some(hook) = &self.hook {
+                hook.on_div0(self.name, a.value, b.value);
             }
 
             return match self.mode.div0 {
-                Div0Policy::Identity => self.result(a.value, "div"),
-                Div0Policy::Error => Err(MazieError::DivisionByZero {
-                    runtime: self.name,
-                    dividend: a.value,
-                    divisor: b.value,
-                }),
-                Div0Policy::Ieee => self.result(a.value / b.value, "div"),
+                Div0Policy::Identity => {
+                    self.result(a.value, "div")
+                }
+
+                Div0Policy::Error => {
+                    Err(MazieError::DivisionByZero {
+                        runtime: self.name,
+                        dividend: a.value,
+                        divisor: b.value,
+                    })
+                }
+
+                Div0Policy::Ieee => {
+                    self.result(a.value / b.value, "div")
+                }
             };
         }
 
